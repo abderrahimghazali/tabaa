@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { RiArrowDownSLine, RiBankLine, RiCheckLine, RiDeleteBinLine, RiFileUploadLine } from "@remixicon/react";
+import { RiArrowDownSLine, RiBankLine, RiCheckLine, RiDeleteBinLine, RiFileUploadLine, RiMore2Fill } from "@remixicon/react";
 import type { ApiError, BankImport, BankTransaction, BankTransactionList, BankTransactionStatus } from "@facture/core";
 import { MobileActionBar } from "@/components/app/mobile-actions";
 import { Money } from "@/components/app/money";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { IconButton } from "@/components/base/buttons/icon-button";
+import { Dropdown, DropdownGroup, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { AlertDialog } from "@/components/base/modal/modal";
 import { Pagination } from "@/components/base/pagination/pagination";
 import { SearchField } from "@/components/base/search-field/search-field";
@@ -202,7 +203,17 @@ export function BankView({
                 )}
               </div>
             ) : (
-              <ul className="mt-2 divide-y divide-separator-border border-t border-separator-border" aria-label={t(`bank.tab.${status}`)}>
+              <ul
+                className="mt-2 divide-y divide-separator-border border-t border-separator-border nav:grid nav:grid-cols-[auto_minmax(0,1.15fr)_minmax(0,1fr)_auto_auto]"
+                aria-label={t(`bank.tab.${status}`)}
+              >
+                <li aria-hidden className={cx(ROW, "bg-background-secondary-default text-body-medium text-text-tertiary max-nav:hidden")}>
+                  <span>{t("bank.col.date")}</span>
+                  <span className={cx(status === "IGNORED" && "nav:col-span-2")}>{t("bank.col.label")}</span>
+                  {status !== "IGNORED" && <span>{t(status === "MATCHED" ? "bank.col.paid" : "bank.col.suggestion")}</span>}
+                  <span className="text-end">{t("bank.col.amount")}</span>
+                  <span />
+                </li>
                 {list.items.map((line) => (
                   <LineRow
                     key={line.id}
@@ -295,6 +306,8 @@ export function BankView({
   );
 }
 
+const ROW = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 nav:col-span-full nav:grid-cols-subgrid nav:items-center nav:gap-x-5 nav:px-3 nav:py-2.5";
+
 function LineRow({
   line,
   locale,
@@ -320,100 +333,109 @@ function LineRow({
 }) {
   const { t } = useI18n();
   const incoming = !line.amount.startsWith("-");
-  const best = line.suggestions[0];
+  const open = line.status === "UNMATCHED";
+  const best = open && incoming ? line.suggestions[0] : undefined;
   const exact = !!best && cents(best.amountDue) === cents(line.amount);
+  const wide = open && incoming;
+  const meta = [line.reference && t("bank.reference", { ref: line.reference }), line.accountLabel].filter(Boolean).join(" · ");
 
   return (
-    <li data-bank-row={line.id} className="grid gap-3 px-4 py-4 nav:grid-cols-[92px_minmax(0,1fr)_150px] nav:gap-5">
-      <div className="num text-body-regular text-text-secondary max-nav:order-2 max-nav:text-caption-1-regular rtl:text-right">{fmtDate(line.date)}</div>
+    <li data-bank-row={line.id} className={cx(ROW, "transition-colors duration-150 hover:bg-background-secondary-default")}>
+      <div className="num text-body-regular whitespace-nowrap text-text-secondary max-nav:hidden">{fmtDate(line.date)}</div>
 
-      <div className="grid min-w-0 content-start gap-2.5 max-nav:order-3">
-        <div className="min-w-0">
-          <div dir="auto" className="wrap-break-word text-body-medium text-text-primary max-nav:hidden">{line.label}</div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-text-tertiary">
-            {line.reference && <span dir="ltr" className="ident">{t("bank.reference", { ref: line.reference })}</span>}
-            {line.accountLabel && <Chip color="gray" variant="caption">{line.accountLabel}</Chip>}
-          </div>
+      <div className={cx("min-w-0 max-nav:order-1", line.status === "IGNORED" && "nav:col-span-2")}>
+        <div dir="auto" title={line.label} className="text-body-medium text-text-primary max-nav:wrap-break-word nav:truncate rtl:text-right">{line.label}</div>
+        <div className={cx("truncate text-caption-1-regular text-text-tertiary", !meta && "nav:hidden")}>
+          <span className="num nav:hidden">{fmtDate(line.date)}{meta && " · "}</span>
+          {meta}
         </div>
+      </div>
 
-        {line.status === "UNMATCHED" && incoming && (
-          <div className="grid gap-2.5 rounded-2xl bg-background-secondary-default p-3">
-            {best ? (
-              <div className="grid gap-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-caption-1-medium text-text-secondary">{t("bank.suggestion")}</span>
-                  <Link href={`/factures/${best.invoiceId}`} className="ident text-body-medium text-text-primary hover:underline">{best.number}</Link>
-                  <span dir="auto" className="min-w-0 truncate text-body-regular text-text-secondary">{best.customerName}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {best.reasons.map((r) => (
-                    <Chip key={r} color="blue" variant="caption">{t(`bank.reason.${r}`)}</Chip>
-                  ))}
-                  <span className="num text-caption-1-regular text-text-secondary">{t("bank.dueAmount", { amount: fmtNumber(best.amountDue) })}</span>
-                </div>
-                {line.suggestions.length > 1 && <p className="text-caption-1-regular text-text-tertiary">{t("bank.moreSuggestions", { n: line.suggestions.length - 1 })}</p>}
-              </div>
-            ) : (
-              <p className="text-body-regular text-text-secondary">{t("bank.noSuggestion")}</p>
-            )}
-            {canBank && (
-              <div className="flex flex-wrap items-center gap-2 max-nav:[&>*]:flex-1">
-                {exact && (
-                  <Button size="small" data-primary onClick={onQuick} disabled={busy} aria-busy={busy} leadingIcon={RiCheckLine}>{t("bank.match")}</Button>
+      {line.status !== "IGNORED" && (
+        <div className={cx("min-w-0 max-nav:order-4 max-nav:self-center", wide && "max-nav:col-span-2")}>
+          {best && (
+            <>
+              <div className="flex min-w-0 items-baseline gap-2">
+                <Link href={`/factures/${best.invoiceId}`} className="ident shrink-0 text-body-medium text-text-primary hover:underline">{best.number}</Link>
+                <span dir="auto" className="min-w-0 truncate text-body-regular text-text-secondary">{best.customerName}</span>
+                {line.suggestions.length > 1 && (
+                  <span className="num shrink-0 text-caption-1-regular text-text-tertiary" title={t("bank.moreSuggestions", { n: line.suggestions.length - 1 })}>+{line.suggestions.length - 1}</span>
                 )}
-                <Button size="small" variant="secondary" {...(exact ? {} : { "data-primary": true })} onClick={onChoose} disabled={busy}>{t("bank.choose")}</Button>
-                <Button size="small" variant="secondary" onClick={onIgnore} disabled={busy}>{t("bank.ignore")}</Button>
               </div>
-            )}
-          </div>
-        )}
-
-        {line.status === "UNMATCHED" && !incoming && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-caption-1-regular text-text-tertiary">{t("bank.outgoing")}</p>
-            {canBank && <Button size="small" variant="secondary" data-primary onClick={onIgnore} disabled={busy}>{t("bank.ignore")}</Button>}
-          </div>
-        )}
-
-        {line.status === "MATCHED" && (
-          <div className="grid gap-2">
-            <ul className="grid gap-1">
+              <div className="truncate text-caption-1-regular text-text-tertiary">
+                {best.reasons.map((r) => t(`bank.reasonShort.${r}`)).join(" · ")}
+                {!exact && <span className="num">{best.reasons.length > 0 && " · "}{t("bank.dueAmount", { amount: fmtNumber(best.amountDue) })}</span>}
+              </div>
+            </>
+          )}
+          {open && !best && <p className="truncate text-body-regular text-text-tertiary">{t(incoming ? "bank.noSuggestionShort" : "bank.outgoingShort")}</p>}
+          {line.status === "MATCHED" && (
+            <ul className="grid gap-0.5">
               {line.allocations.map((a) => (
-                <li key={a.paymentId} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-body-regular">
-                  <span className="text-caption-1-medium text-text-secondary">{t("bank.paidInvoices")}</span>
-                  <Link href={`/factures/${a.invoiceId}`} className="ident text-body-medium text-text-primary hover:underline">{a.number}</Link>
-                  <span dir="auto" className="truncate text-text-secondary">{a.customerName}</span>
-                  <Money value={a.amount} locale={locale} className="text-caption-1-regular text-text-secondary" />
+                <li key={a.paymentId} className="flex min-w-0 items-baseline gap-2">
+                  <Link href={`/factures/${a.invoiceId}`} className="ident shrink-0 text-body-medium text-text-primary hover:underline">{a.number}</Link>
+                  <span dir="auto" className="min-w-0 truncate text-body-regular text-text-secondary">{a.customerName}</span>
+                  {line.allocations.length > 1 && <Money value={a.amount} locale={locale} className="shrink-0 text-caption-1-regular text-text-tertiary" />}
                 </li>
               ))}
             </ul>
-            {canAdmin && (
-              <div>
-                <Button size="small" variant="secondary" data-primary onClick={onUnmatch} disabled={busy}>{t("bank.unmatch")}</Button>
-              </div>
-            )}
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
-        {line.status === "IGNORED" && canBank && (
-          <div>
-            <Button size="small" variant="secondary" data-primary onClick={onUnignore} disabled={busy}>{t("bank.unignore")}</Button>
-          </div>
-        )}
+      <div className="text-end whitespace-nowrap max-nav:order-2">
+        <Money value={line.amount} locale={locale} className={cx("text-body-medium", incoming ? "text-text-primary" : "text-text-tertiary")} />
+        <span className="sr-only">{incoming ? t("bank.in") : t("bank.out")}</span>
       </div>
 
-      <div className="flex items-start justify-between gap-3 max-nav:order-1 nav:flex-col nav:items-end">
-        <div dir="auto" className="min-w-0 wrap-break-word text-body-medium text-text-primary nav:hidden">{line.label}</div>
-        <div className="text-end">
-          <Money
-            value={line.amount}
-            locale={locale}
-            className={cx("text-headline-medium", incoming ? "text-text-primary" : "text-text-tertiary")}
-          />
-          <span className="sr-only">{incoming ? t("bank.in") : t("bank.out")}</span>
-        </div>
+      <div className={cx("flex items-center justify-end gap-2 max-nav:order-5", wide && "max-nav:col-span-2 max-nav:mt-1 max-nav:[&>button:first-child]:flex-1", line.status === "IGNORED" && "max-nav:col-span-2")}>
+        {open && canBank && incoming && (
+          <>
+            {exact ? (
+              <Button size="small" data-primary onClick={onQuick} disabled={busy} aria-busy={busy} leadingIcon={RiCheckLine}>{t("bank.match")}</Button>
+            ) : (
+              <Button size="small" variant="secondary" data-primary onClick={onChoose} disabled={busy}>{t("bank.choose")}</Button>
+            )}
+            <LineMenu label={t("bank.actionsFor", { date: fmtDate(line.date) })} disabled={busy} onChoose={exact ? onChoose : undefined} onIgnore={onIgnore} />
+          </>
+        )}
+        {open && canBank && !incoming && <Button size="small" variant="secondary" data-primary onClick={onIgnore} disabled={busy}>{t("bank.ignore")}</Button>}
+        {line.status === "MATCHED" && canAdmin && <Button size="small" variant="secondary" data-primary onClick={onUnmatch} disabled={busy}>{t("bank.unmatch")}</Button>}
+        {line.status === "IGNORED" && canBank && <Button size="small" variant="secondary" data-primary onClick={onUnignore} disabled={busy}>{t("bank.unignore")}</Button>}
       </div>
     </li>
+  );
+}
+
+function LineMenu({ label, disabled, onChoose, onIgnore }: { label: string; disabled: boolean; onChoose?: () => void; onIgnore: () => void }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const pick = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <Dropdown isOpen={open} onOpenChange={setOpen}>
+      <DropdownTrigger
+        aria-label={label}
+        isDisabled={disabled}
+        className={cx(
+          "relative inline-flex size-8 shrink-0 items-center justify-center rounded-2lg max-nav:size-9",
+          "border border-border-button-default bg-background-primary-default text-foreground-icon-primary shadow-xs",
+          "transition-[background-color,border-color,box-shadow,color] duration-150 ease",
+          "hover:border-border-button-hover hover:bg-background-primary-hover",
+          open && "border-border-button-active bg-background-primary-active",
+        )}
+      >
+        <RiMore2Fill className="size-4 shrink-0" aria-hidden />
+      </DropdownTrigger>
+      <DropdownPopover aria-label={label} placement="bottom end" variant="compact" className="w-[240px]">
+        <DropdownGroup>
+          {onChoose && <DropdownItem onSelect={pick(onChoose)}>{t("bank.chooseOther")}</DropdownItem>}
+          <DropdownItem onSelect={pick(onIgnore)}>{t("bank.ignore")}</DropdownItem>
+        </DropdownGroup>
+      </DropdownPopover>
+    </Dropdown>
   );
 }
 
